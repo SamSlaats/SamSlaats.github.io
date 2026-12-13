@@ -336,3 +336,35 @@ Een regel is groter dan alleen het verschil, en dezelfde naam staat op meerdere 
 Daar staat tegenover dat het log ook na jaren nog zonder de rest van de database te lezen
 is. Fouten in het log kunnen niet worden hersteld door een regel aan te passen: een
 correctie wordt een nieuwe regel.
+
+## 13. Controleren bij het aanmaken, niet bij het teruglezen
+
+**Context**
+Een auditregel is onveranderlijk. Komt er één keer een ongeldige regel in het log, zonder
+naam of met een verkeerd tijdstip, dan is die nooit meer te verbeteren. Tegelijk moet EF
+Core bij het teruglezen van een regel weer een object maken, en daarvoor gebruikt het een
+constructor.
+
+**Opties**
+- *EF Core de publieke constructor laten gebruiken.* Eén constructor, maar dan worden de
+  controles bij elk teruglezen opnieuw uitgevoerd. Maak ik later een regel strenger, dan
+  geven oude regels die daar niet aan voldoen een fout, en is het log niet meer te lezen.
+- *Een aparte private constructor voor EF Core, zonder controles.* Iets meer code, maar
+  wat eenmaal is opgeslagen, blijft altijd leesbaar.
+
+**Keuze**
+De publieke constructor weigert een regel met een `ArgumentException` bij:
+
+- een lege of alleen uit spaties bestaande onderwerpnaam, beheerdersnaam, toestand na of
+  reden;
+- een leeg ID (`Guid.Empty`) van het onderwerp of de beheerder;
+- het standaardtijdstip (1 januari van het jaar 1), of een tijdstip dat niet in UTC staat;
+- een soort wijziging of soort onderwerp die niet in de lijst staat, zoals `(SoortWijziging)99`.
+
+EF Core gebruikt een private constructor zonder controles. Een regel die in de database
+staat, is bij het aanmaken al gecontroleerd.
+
+**Gevolgen**
+Elke controle heeft een eigen test. Een regel die buiten de constructor om in de database
+komt, bijvoorbeeld met losse SQL, wordt bij het teruglezen niet gecontroleerd. Daarom moet
+de database zelf voorkomen dat regels achteraf worden gewijzigd (zie beslissing 12).
