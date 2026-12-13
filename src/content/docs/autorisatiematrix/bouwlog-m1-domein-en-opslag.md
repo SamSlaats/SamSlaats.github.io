@@ -1,0 +1,112 @@
+---
+title: 'Bouwlog M1: domein en opslag'
+description: Het rechtenmodel test-first, opslag met EF Core en SQLite, en een onveranderlijk auditlog.
+draft: true
+sidebar:
+  order: 5.1
+---
+
+## Doel
+
+De eigen logica van de app: een model van rollen, rechten, medewerkers en uitzonderingen,
+met een berekening van de effectieve rechten die test-first is gebouwd. Daarnaast opslag
+in een database, en een auditlog waarin elke wijziging aan de matrix wordt vastgelegd en
+dat achteraf niet meer kan worden aangepast.
+
+:::note[Stand van zaken]
+M1 is nog niet af. Het model en de opslag zijn af (issue 5 en 6). Aan het auditlog
+(issue 7) wordt gewerkt. Deze conceptversie beschrijft het auditlog tot en met de
+configuratie voor EF Core. De migratie, de trigger, de integratietest en de koppeling met
+de ingelogde gebruiker ontbreken hier nog.
+:::
+
+## Wat ik gebouwd heb
+
+**Het model (issue 5)**
+
+| Klasse | Wat het is |
+|---|---|
+| `Recht` | Een beveiligingsgroep, aangeduid met zijn naam |
+| `Rol` | Een functie met een vaste set rechten |
+| `Uitzondering` | Een extra recht voor één medewerker, met een verplichte reden, eigenaar en vervaldatum |
+| `Medewerker` | Iemand met rollen en uitzonderingen |
+| `EffectieveRechten` | Berekent de rechten van een medewerker: alle rechten uit zijn rollen, plus zijn uitzonderingen die nog niet verlopen zijn |
+
+Een uitzondering die vandaag verloopt, telt vandaag al niet meer mee. De datum van vandaag
+wordt meegegeven aan de berekening, zodat een test met een vaste datum kan werken.
+
+**Opslag (issue 6)**
+
+EF Core met SQLite. De configuratie staat in Infrastructure, in een klasse per tabel
+(`IEntityTypeConfiguration`). Het domein weet niets van de database: de enige concessies
+zijn een `Id` en een private constructor voor EF Core. Integratietests slaan rollen en
+medewerkers op in een SQLite-database in het geheugen, laden ze terug met een nieuwe
+context, en controleren dat de effectieve rechten hetzelfde zijn.
+
+**Het auditlog (issue 7, deels)**
+
+Eerst het ontwerp van een regel, uitgaande van de vragen die een auditor stelt. Daarvoor
+heb ik een tabel ingevuld met per veld het type, of het verplicht is, en welke vraag het
+beantwoordt. De keuzes staan in [beslissing 12](/autorisatiematrix/beslissingen/).
+
+Daarna, in het domein:
+
+- Twee enums: `SoortWijziging` (rol aangemaakt, medewerker aangemaakt, rol toegewezen,
+  uitzondering toegevoegd) en `OnderwerpSoort` (rol of medewerker). Boven elke enum staat
+  in commentaar dat de namen nooit hernoemd mogen worden, omdat ze als tekst worden
+  opgeslagen.
+- De klasse `AuditRegel`, met alleen eigenschappen om te lezen. Het `Id` heeft een
+  `private set`: de database deelt het nummer uit, niet de klasse.
+- Een publieke constructor die ongeldige invoer weigert, en een private constructor
+  zonder controles voor EF Core. Waarom die twee, staat in
+  [beslissing 13](/autorisatiematrix/beslissingen/).
+
+En in Infrastructure: een configuratie met het nummer uit de database
+(`ValueGeneratedOnAdd`), de enums als tekst (`HasConversion<string>()`), maximale lengtes
+voor namen en de reden, en geen maximale lengte voor de toestand voor en na, omdat een rol
+met veel rechten een lange tekst geeft.
+
+## Bewijs
+
+Alleen voor het deel van issue 7 dat hierboven staat.
+
+| Wat | Hoe aangetoond |
+|---|---|
+| Een lege reden wordt geweigerd | Eerst de test, zonder controle in de constructor: `should throw System.ArgumentException but did not`. Na het toevoegen van de controle: 15 van 15 geslaagd |
+| Een geldige regel wordt geaccepteerd | Een test met `Should.NotThrow`. Die faalde eerst, en wees zo fouten in de constructor aan (zie hieronder). Daarna 16 van 16 |
+| Alleen tijdstippen in UTC | Eerst de test met een lokale tijd: `but did not`. Na de controle op `tijdstip.Kind`: 17 van 17 |
+| Elke andere controle werkt | Acht tests, één per controle. Alle acht controles tijdelijk uitgezet: precies die acht tests rood, 17 groen. Controles teruggezet: 25 van 25 |
+| De private constructor verandert niets | `dotnet build` geslaagd, daarna `dotnet test`: 25 van 25 |
+| Configuratie en `DbSet` | `dotnet build` geslaagd |
+
+## Wat niet in één keer werkte
+
+**Lokale tijd als eerste keus.** Ik wilde het tijdstip eerst in lokale tijd opslaan. In de
+nacht dat de klok een uur teruggaat, bestaat 02:30 twee keer, en dan kan een log niet meer
+laten zien wat eerst gebeurde. Daarom UTC opslaan en lokale tijd tonen.
+
+**Een enum als getal.** EF Core slaat een enum standaard op als getal: de eerste waarde is
+0, de tweede 1. Zet je later een nieuwe waarde tussen de bestaande, dan schuiven de nummers
+op, en zeggen de oude regels in het log opeens iets anders. Zonder foutmelding, en niet te
+repareren. Daarom de namen als tekst.
+
+**Type en naam door elkaar.** In de constructor en in de tests heb ik namen van
+eigenschappen als type gebruikt, zoals `new OnderwerpNaam("Planner")`, terwijl het gewoon
+een `string` is. `new` is alleen voor klassen en records. Een tekst, een getal of een
+enumwaarde schrijf je zo op.
+
+**Controles op eigenschappen in plaats van parameters.** De controles staan bovenaan de
+constructor, vóór het toekennen. Ik controleerde `OnderwerpId` (de eigenschap, nog leeg)
+in plaats van `onderwerpId` (de parameter, met de echte waarde). Daardoor weigerde de
+constructor elke regel. Samen met een omgedraaide controle bij de enums
+(`Enum.IsDefined` zonder `!`) kwam dat pas aan het licht met de test voor een geldige
+regel. Die test was er eerst niet, omdat ik de controles had geschreven vóór de tests.
+
+**Een gekopieerde test die niets testte.** Bij de test voor het standaardtijdstip had ik
+het geldige tijdstip uit de gekopieerde test laten staan. De test faalde dus terecht,
+omdat de regel gewoon geldig was. Ook het standaardtijdstip moet in UTC staan; anders
+houdt de controle op UTC hem al tegen, en bewijst de test niets over de controle op de
+standaardwaarde.
+
+**Een typfout die de build had gevonden.** `ValueGenerateOnAdd` in plaats van
+`ValueGeneratedOnAdd`. Eerst `dotnet build`, dan pas de code doorsturen.

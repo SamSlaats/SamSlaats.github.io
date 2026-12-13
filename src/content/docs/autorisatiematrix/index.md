@@ -18,7 +18,7 @@ kant van de code begrijpen.
 
 | | |
 |---|---|
-| **Status** | In ontwikkeling: fase M0 (fundament) af, M1 is de volgende |
+| **Status** | In ontwikkeling: fase M0 (fundament) af, M1 (domein en opslag) in uitvoering |
 | **Platform** | ASP.NET Core met Blazor Server, .NET 10, in WSL2 |
 | **Koppelingen** | Microsoft Entra ID via Microsoft Graph; later on-prem Active Directory in het lab |
 | **Herkomst** | Eigen leerproject |
@@ -51,7 +51,7 @@ straks moet vinden: zo weet ik van tevoren wat de uitkomst van de vergelijking h
 | Fase | Inhoud | Stand |
 |---|---|---|
 | M0 Fundament | Ontwikkelomgeving, opbouw van de code, CI, testtenant, inloggen met app-rol | Afgerond, zie de [bouwlog](/autorisatiematrix/bouwlog-m0-fundament/) |
-| M1 Domein en opslag | Het model en de berekening van rechten, test-first; database en auditlog | Gepland |
+| M1 Domein en opslag | Het model en de berekening van rechten, test-first; database en auditlog | In uitvoering: model en opslag af, auditlog bezig |
 | M2 Entra lezen | De werkelijke groepsleden ophalen via Microsoft Graph | Gepland |
 | M3 Matrix | De matrix bekijken en bewerken, rollen toewijzen | Gepland |
 | M4 Vergelijken | Gewenst tegenover werkelijk, met een overzicht van verschillen | Gepland |
