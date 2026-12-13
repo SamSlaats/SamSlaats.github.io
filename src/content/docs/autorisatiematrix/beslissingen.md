@@ -115,8 +115,11 @@ de pipeline groen is.
 
 **Gevolgen**
 Iets meer stappen per issue. Branch protection, waarmee GitHub een groene pipeline
-afdwingt, is op GitHub Free niet beschikbaar voor privérepo's. Zolang de repo privé is,
-hangt het af van mijn eigen discipline.
+afdwingt, is op GitHub Free niet beschikbaar voor privérepo's. Zolang de repo privé was,
+hing het af van mijn eigen discipline. De repo is inmiddels openbaar, en dan kan het wel.
+Daarom komt er een ruleset op `main`: alleen via een pull request, en pas samenvoegen als
+de pipeline groen is
+([#39](https://github.com/SamSlaats/autorisatiematrix/issues/39)).
 
 ## 5. De bestaande tenant van mijn Microsoft-account als testtenant
 
@@ -368,3 +371,37 @@ staat, is bij het aanmaken al gecontroleerd.
 Elke controle heeft een eigen test. Een regel die buiten de constructor om in de database
 komt, bijvoorbeeld met losse SQL, wordt bij het teruglezen niet gecontroleerd. Daarom moet
 de database zelf voorkomen dat regels achteraf worden gewijzigd (zie beslissing 12).
+
+## 14. Open source onder AGPL-3.0, en de repo blijft openbaar
+
+**Context**
+Bij veel bedrijven staat de autorisatiematrix nog in een Excel-bestand. Ik wil dat deze app
+daar een moderne vervanger voor kan zijn, die ook met Entra ID en on-prem AD synchroniseert.
+Het blijft een eigen project, los van mijn werk. De repo was al openbaar, maar had geen
+licentie. Zonder licentie geldt "alle rechten voorbehouden": iedereen kan de code lezen,
+maar niemand mag hem gebruiken.
+
+**Opties**
+- *Verkopen als dienst (SaaS).* Ik host de app en verdien eraan, maar ben verantwoordelijk
+  voor beschikbaarheid, beveiliging en backups. Bij deze app weegt dat zwaar: mijn server
+  zou schrijfrechten hebben in de Entra ID en AD van elke klant.
+- *Open source, iedereen host zelf.* Past bij deze app: veel IT-afdelingen geven een
+  externe partij liever geen schrijfrechten op hun omgeving, en voor on-prem AD moet er
+  toch iets lokaal draaien.
+- *Als licentie:* permissief (MIT: iedereen mag alles, ook er een gesloten product van
+  maken) of copyleft (AGPL: wie de app aanpast en aanbiedt, ook als webdienst, moet die
+  aanpassingen delen).
+- *De repo privé maken.* Beschermt niets meer, want de code staat al een tijd openbaar, en
+  past niet bij open source.
+
+**Keuze**
+Open source onder AGPL-3.0, en de repo blijft openbaar. Iedereen kan de app gratis zelf
+hosten, en niemand kan er een gesloten betaalde dienst van maken zonder de code te delen.
+De licentie wordt toegevoegd in
+[#39](https://github.com/SamSlaats/autorisatiematrix/issues/39).
+
+**Gevolgen**
+Omdat alle code van mij is, kan ik later alsnog een betaalde versie of hosting aanbieden.
+Dat blijft alleen zo zolang ik geen bijdragen van anderen opneem zonder afspraak vooraf:
+hun code is van hen. De pakketten die ik gebruik, moeten samengaan met AGPL. Voor MIT en
+Apache 2.0 is dat zo.
