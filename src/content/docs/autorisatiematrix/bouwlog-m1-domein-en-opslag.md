@@ -1,7 +1,6 @@
 ---
 title: 'Bouwlog M1: domein en opslag'
 description: Het rechtenmodel test-first, opslag met EF Core en SQLite, en een onveranderlijk auditlog.
-draft: true
 sidebar:
   order: 5.1
 ---
