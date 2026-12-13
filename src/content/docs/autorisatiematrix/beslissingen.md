@@ -295,3 +295,44 @@ Wil ik de lengte nu al afdwingen, dan hoort die controle ook in het domein. Het 
 van de kolom kon nog door de migratie weg te gooien en opnieuw te maken, omdat die nog
 niet gedeeld was. Een migratie die op `main` staat, herschrijf ik niet meer: dan komt er
 een nieuwe bovenop.
+
+## 12. Het auditlog: wat er in een regel staat en hoe hij onveranderlijk blijft
+
+**Context**
+Een autorisatiematrix bestaat om te kunnen aantonen wie welke rechten heeft en waarom.
+Daarvoor moet elke wijziging worden vastgelegd in een auditlog. Bij het ontwerpen van een
+auditregel ben ik uitgegaan van de vragen die een auditor stelt: wie, wanneer, wat, over
+wie of welke rol, hoe was het ervoor en erna, en op welke grond.
+
+**Opties**
+- *Alleen het verschil vastleggen* (bijvoorbeeld "rol Inkoop toegevoegd"), of *de hele
+  toestand voor en na*.
+- *Het onderwerp en de beheerder koppelen met een foreign key*, of *ID en naam als
+  momentopname opslaan, zonder koppeling*.
+- *Onveranderlijkheid alleen in de code bewaken*, of *ook in de database afdwingen*.
+
+**Keuze**
+- Een regel bevat: een oplopend nummer, het tijdstip in UTC, de soort wijziging, of het
+  over een rol of een medewerker gaat, ID en naam van dat onderwerp, ID en naam van de
+  beheerder, de toestand voor en na, en een verplichte reden. Alleen "voor" mag leeg zijn,
+  bij iets nieuws.
+- De hele toestand voor en na, zodat elke regel op zichzelf leesbaar is. Bij een
+  medewerker zijn dat de rollen en uitzonderingen, niet de effectieve rechten: die zijn
+  daaruit af te leiden.
+- ID en naam als momentopname, zonder foreign keys. Een regel moet leesbaar blijven als de
+  rol, de medewerker of het beheeraccount later verwijderd of hernoemd is.
+- Het oplopende nummer (autoincrement) wordt nooit opnieuw uitgedeeld. Een gat in de
+  nummering betekent dan dat er een regel weg is.
+- Het tijdstip in UTC opslaan en in lokale tijd tonen, zodat zomer- en wintertijd geen
+  dubbele of ontbrekende uren geven.
+- De soort wijziging en het soort onderwerp als tekst opslaan. Die namen mogen daarom
+  nooit hernoemd worden, anders kloppen oude regels niet meer.
+- Onveranderlijkheid in de database afdwingen met een trigger. Opdrachten als
+  `ExecuteDelete` en `ExecuteUpdate` gaan langs de controle van EF Core heen, dus alleen
+  op de code vertrouwen is niet genoeg.
+
+**Gevolgen**
+Een regel is groter dan alleen het verschil, en dezelfde naam staat op meerdere plekken.
+Daar staat tegenover dat het log ook na jaren nog zonder de rest van de database te lezen
+is. Fouten in het log kunnen niet worden hersteld door een regel aan te passen: een
+correctie wordt een nieuwe regel.
