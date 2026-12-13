@@ -14,9 +14,9 @@ dat achteraf niet meer kan worden aangepast.
 
 :::note[Stand van zaken]
 M1 is nog niet af. Het model en de opslag zijn af (issue 5 en 6). Aan het auditlog
-(issue 7) wordt gewerkt. Deze conceptversie beschrijft het auditlog tot en met de
-configuratie voor EF Core. De migratie, de trigger, de integratietest en de koppeling met
-de ingelogde gebruiker ontbreken hier nog.
+(issue 7) wordt gewerkt. Deze versie beschrijft het auditlog tot en met de migratie.
+De trigger, de integratietest en de koppeling met de ingelogde gebruiker ontbreken hier
+nog.
 :::
 
 ## Wat ik gebouwd heb
@@ -65,6 +65,11 @@ En in Infrastructure: een configuratie met het nummer uit de database
 voor namen en de reden, en geen maximale lengte voor de toestand voor en na, omdat een rol
 met veel rechten een lange tekst geeft.
 
+Daarna de migratie `AuditRegels`. Die maakt de tabel aan met alle kolommen als `TEXT`,
+behalve het nummer: SQLite kent maar een paar opslagtypen, dus ook tijdstippen, ID's en
+enums worden tekst. SQLite controleert de maximale lengte niet (zie beslissing 11). Het
+nummer krijgt `Autoincrement`, zodat een nummer nooit opnieuw wordt uitgedeeld.
+
 ## Bewijs
 
 Alleen voor het deel van issue 7 dat hierboven staat.
@@ -76,7 +81,9 @@ Alleen voor het deel van issue 7 dat hierboven staat.
 | Alleen tijdstippen in UTC | Eerst de test met een lokale tijd: `but did not`. Na de controle op `tijdstip.Kind`: 17 van 17 |
 | Elke andere controle werkt | Acht tests, één per controle. Alle acht controles tijdelijk uitgezet: precies die acht tests rood, 17 groen. Controles teruggezet: 25 van 25 |
 | De private constructor verandert niets | `dotnet build` geslaagd, daarna `dotnet test`: 25 van 25 |
-| Configuratie en `DbSet` | `dotnet build` geslaagd |
+| Configuratie en `DbSet` | `dotnet build` geslaagd. Pas `dotnet test` liet zien dat de configuratie nog niet compleet was (zie hieronder) |
+| Zonder migratie weigert de database | Na het aanvullen van de configuratie: de twee integratietests rood met `PendingModelChangesWarning`. `Migrate()` weigert als het model is veranderd zonder migratie |
+| Migratie en configuratie samen | Na de migratie `AuditRegels`: 25 tests geslaagd, 23 unittests en 2 integratietests, hetzelfde aantal als in de code |
 
 ## Wat niet in één keer werkte
 
@@ -106,6 +113,16 @@ het geldige tijdstip uit de gekopieerde test laten staan. De test faalde dus ter
 omdat de regel gewoon geldig was. Ook het standaardtijdstip moet in UTC staan; anders
 houdt de controle op UTC hem al tegen, en bewijst de test niets over de controle op de
 standaardwaarde.
+
+**Een configuratie die de build goedkeurde.** De eigenschappen van `AuditRegel` hebben
+alleen een `get`. Zulke eigenschappen neemt EF Core alleen op als ze in de configuratie
+genoemd worden. Ik had alleen de eigenschappen genoemd waarvoor iets in te stellen viel,
+zoals een lengte of een conversie. `Tijdstip`, `OnderwerpId`, `DoorId` en `Voor` ontbraken
+daardoor. De build vond dat niet, maar de integratietests wel: EF Core kon geen
+constructor vinden, omdat het die vier parameters niet aan een kolom kon koppelen
+(`No suitable constructor was found for the type 'AuditRegel'`). Ook tests die niets met
+het auditlog doen, faalden, omdat het hele model niet kon worden opgebouwd. Opgelost door
+de vier eigenschappen toe te voegen, met `Voor` als enige niet verplicht.
 
 **Een typfout die de build had gevonden.** `ValueGenerateOnAdd` in plaats van
 `ValueGeneratedOnAdd`. Eerst `dotnet build`, dan pas de code doorsturen.
