@@ -14,9 +14,9 @@ dat achteraf niet meer kan worden aangepast.
 
 :::note[Stand van zaken]
 M1 is nog niet af. Het model en de opslag zijn af (issue 5 en 6). Aan het auditlog
-(issue 7) wordt gewerkt. Deze versie beschrijft het auditlog tot en met de migratie.
-De trigger, de integratietest en de koppeling met de ingelogde gebruiker ontbreken hier
-nog.
+(issue 7) wordt gewerkt. Het log is opgeslagen en onveranderlijk, met tests die dat
+aantonen. De koppeling met de ingelogde gebruiker ontbreekt nog. Tussendoor faalde de
+build door een lek in een pakket; dat staat bij [storingen](/autorisatiematrix/storingen/).
 :::
 
 ## Wat ik gebouwd heb
@@ -42,7 +42,7 @@ zijn een `Id` en een private constructor voor EF Core. Integratietests slaan rol
 medewerkers op in een SQLite-database in het geheugen, laden ze terug met een nieuwe
 context, en controleren dat de effectieve rechten hetzelfde zijn.
 
-**Het auditlog (issue 7, deels)**
+**Het auditlog (issue 7)**
 
 Eerst het ontwerp van een regel, uitgaande van de vragen die een auditor stelt. Daarvoor
 heb ik een tabel ingevuld met per veld het type, of het verplicht is, en welke vraag het
@@ -70,6 +70,29 @@ behalve het nummer: SQLite kent maar een paar opslagtypen, dus ook tijdstippen, 
 enums worden tekst. SQLite controleert de maximale lengte niet (zie beslissing 11). Het
 nummer krijgt `Autoincrement`, zodat een nummer nooit opnieuw wordt uitgedeeld.
 
+Daarna het onveranderlijk maken, test-first. Eerst drie integratietests, één per manier
+om een regel weg te krijgen of te veranderen:
+
+| Test | Route | Verwachte fout |
+|---|---|---|
+| `AuditRegel_Verwijderen_WordtGeweigerd` | `Remove` en `SaveChanges`, via de change tracker | `DbUpdateException`: EF verpakt de fout van de database |
+| `AuditRegel_Bijwerken_WordtGeweigerd` | `ExecuteUpdate`, directe SQL | `SqliteException`: er komt geen `SaveChanges` aan te pas |
+| `AuditRegel_DirectVerwijderen_WordtGeweigerd` | `ExecuteDelete`, directe SQL | `SqliteException` |
+
+Elke test controleert daarna in een nieuwe context dat de regel er nog is en niet
+veranderd is. Een fout alleen bewijst dat er iets misging, niet dat de regel nog bestaat.
+
+Daarna de migratie `AuditRegelsOnveranderlijk`. EF Core kent geen triggers, dus de
+migratie bevat losse SQL voor SQLite: een `BEFORE DELETE`- en een `BEFORE UPDATE`-trigger
+die de opdracht afbreken met `RAISE(ABORT, ...)`. `Down` verwijdert beide triggers weer.
+Het maakt dan niet uit langs welke weg iemand het probeert: de database weigert.
+
+Tot slot de constructor voor EF Core. Een vierde test voegt met losse SQL een regel met een
+lege reden in, buiten de constructor om, en leest hem terug. Die test liet zien dat EF Core
+de verkeerde constructor gebruikte (zie hieronder). Nu heeft de private constructor geen
+parameters, en staan de verplichte teksten daarin op `null!`, omdat EF Core ze pas na het
+bouwen invult.
+
 ## Bewijs
 
 Alleen voor het deel van issue 7 dat hierboven staat.
@@ -84,6 +107,10 @@ Alleen voor het deel van issue 7 dat hierboven staat.
 | Configuratie en `DbSet` | `dotnet build` geslaagd. Pas `dotnet test` liet zien dat de configuratie nog niet compleet was (zie hieronder) |
 | Zonder migratie weigert de database | Na het aanvullen van de configuratie: de twee integratietests rood met `PendingModelChangesWarning`. `Migrate()` weigert als het model is veranderd zonder migratie |
 | Migratie en configuratie samen | Na de migratie `AuditRegels`: 25 tests geslaagd, 23 unittests en 2 integratietests, hetzelfde aantal als in de code |
+| Verwijderen wordt geweigerd | Zonder trigger: `should throw DbUpdateException but did not`. Na de trigger: 26 van 26 |
+| Bijwerken wordt geweigerd | Zonder trigger: `should throw SqliteException but did not` op regel 77. Na de tweede trigger: 27 van 27 |
+| Ook `ExecuteDelete` wordt geweigerd | Meteen groen, 28 van 28. Daarom de verwijdertrigger tijdelijk uitgezet: precies de twee verwijdertests rood, de bijwerktest groen. Trigger teruggezet: 28 van 28 |
+| Teruglezen zonder controles | Met de oude private constructor: `ArgumentException: Een auditregel moet een reden hebben`, uit de publieke constructor, bij het teruglezen. Na de constructor zonder parameters: 29 van 29 |
 
 ## Wat niet in één keer werkte
 
@@ -123,6 +150,28 @@ constructor vinden, omdat het die vier parameters niet aan een kolom kon koppele
 (`No suitable constructor was found for the type 'AuditRegel'`). Ook tests die niets met
 het auditlog doen, faalden, omdat het hele model niet kon worden opgebouwd. Opgelost door
 de vier eigenschappen toe te voegen, met `Voor` als enige niet verplicht.
+
+**Het tijdstip kwam niet als UTC terug.** De eerste verwijdertest faalde eerst om een
+andere reden: `Een auditregel moet in de UTC tijdzone zitten`, bij het teruglezen. SQLite
+heeft geen datumtype en slaat het tijdstip op als tekst, waardoor EF Core bij het teruglezen
+niet meer weet dat het UTC was. Opgelost met een converter op `Tijdstip`: ongewijzigd naar
+de database, en bij het teruglezen `DateTime.SpecifyKind(..., DateTimeKind.Utc)`. Niet
+`ToUniversalTime()`: die rekent een tijd zonder label om alsof het lokale tijd is, en
+verschuift hem in Nederland een of twee uur.
+
+**EF Core koos de publieke constructor.** Die UTC-fout liet ook zien dat EF Core bij het
+teruglezen mijn publieke constructor gebruikte, met alle controles. EF Core kiest de
+constructor met de minste parameters die het kan koppelen. Mijn private constructor had
+er elf, één meer dan de publieke (het `Id`). Daardoor klopte beslissing 13 in de praktijk
+niet. Opgelost met een private constructor zonder parameters. `Medewerker` blijkt hetzelfde
+probleem te hebben; dat wordt een eigen issue
+([#42](https://github.com/SamSlaats/autorisatiematrix/issues/42)).
+
+**Een controle die te veel uitzette.** Om te zien of de test voor `ExecuteDelete` kan
+falen, zette ik de verwijdertrigger tijdelijk in commentaar. Er werden drie tests rood in
+plaats van twee: ook de bijwerktest. Het commentaar (`/* ... */`) liep door tot na de
+tweede trigger. Pas toen precies de twee verwijdertests rood werden, was de controle
+geldig.
 
 **Een typfout die de build had gevonden.** `ValueGenerateOnAdd` in plaats van
 `ValueGeneratedOnAdd`. Eerst `dotnet build`, dan pas de code doorsturen.
