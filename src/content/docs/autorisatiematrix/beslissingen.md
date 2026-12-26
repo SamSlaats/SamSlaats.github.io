@@ -367,6 +367,15 @@ De publieke constructor weigert een regel met een `ArgumentException` bij:
 EF Core gebruikt een private constructor zonder controles. Een regel die in de database
 staat, is bij het aanmaken al gecontroleerd.
 
+*Aanvulling, december 2026.* Mijn eerste private constructor had elf parameters, één meer
+dan de publieke. EF Core kiest de constructor met de **minste** parameters die het kan
+koppelen, en gebruikte daardoor toch de publieke, met alle controles. Dat bleek uit een
+test die een regel met een lege reden via losse SQL invoegt en terugleest: de
+`ArgumentException` kwam uit de publieke constructor. De private constructor heeft nu
+geen parameters. EF Core vult de eigenschappen daarna zelf in. Omdat de compiler dat niet
+kan zien, staan de verplichte teksten in die constructor op `null!`. Na de wijziging werd
+dezelfde test groen.
+
 **Gevolgen**
 Elke controle heeft een eigen test. Een regel die buiten de constructor om in de database
 komt, bijvoorbeeld met losse SQL, wordt bij het teruglezen niet gecontroleerd. Daarom moet
