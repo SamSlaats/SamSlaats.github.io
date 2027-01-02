@@ -13,12 +13,11 @@ in een database, en een auditlog waarin elke wijziging aan de matrix wordt vastg
 dat achteraf niet meer kan worden aangepast.
 
 :::note[Stand van zaken]
-M1 is bijna af. Het model, de opslag en het auditlog zijn af (issue 5, 6 en 7). Open
-staan nog de licentie en branch protection
-([#39](https://github.com/SamSlaats/autorisatiematrix/issues/39)) en een rol zonder naam
-die niet wordt geweigerd
-([#43](https://github.com/SamSlaats/autorisatiematrix/issues/43)). Tussendoor faalde de
-build door een lek in een pakket; dat staat bij [storingen](/autorisatiematrix/storingen/).
+M1 is af (2 januari 2027). Naast het model, de opslag en het auditlog (issue 5, 6 en 7)
+kwamen er onderweg vier kleinere issues bij: een lek in een pakket (#40, zie
+[storingen](/autorisatiematrix/storingen/)), dezelfde constructorfout bij `Medewerker`
+(#42), de licentie en branch protection (#39), en een rol zonder naam of rechten die niet
+werd geweigerd (#43). Alle 35 tests zijn groen, ook in CI.
 :::
 
 ## Wat ik gebouwd heb
@@ -127,6 +126,20 @@ Bij het teruglezen bleek ook dat `Medewerker` hetzelfde constructorprobleem had 
 ([#42](https://github.com/SamSlaats/autorisatiematrix/issues/42)), met dezelfde soort test;
 bij `Uitzondering` toonde die test aan dat EF Core al de goede constructor gebruikte.
 
+**Afronding (issue 39 en 43)**
+
+De repo kreeg een licentie: de ongewijzigde tekst van de AGPL-3.0 in `LICENSE`, opgehaald
+met `gh api licenses/agpl-3.0`, en een sectie in de README. Waarom AGPL, staat in
+[beslissing 14](/autorisatiematrix/beslissingen/). Daarnaast een ruleset op `main`: alleen
+via een pull request, en pas samenvoegen als de pipeline groen is. Sindsdien hangt dat niet
+meer van mijn eigen discipline af (zie beslissing 4).
+
+Bij het uitzoeken van de constructors bleek ook dat `Rol` geen enkele controle had. Een rol
+weigert nu een lege naam, en een rol zonder rechten (zie
+[beslissing 16](/autorisatiematrix/beslissingen/)). Voor de twee randwaarden van de naam,
+leeg en alleen spaties, heb ik een `[Theory]` met `[InlineData]` gebruikt: één test die per
+waarde apart draait en apart in de uitvoer staat.
+
 ## Bewijs
 
 | Wat | Hoe aangetoond |
@@ -148,6 +161,11 @@ bij `Uitzondering` toonde die test aan dat EF Core al de goede constructor gebru
 | De echte gebruiker uit Entra | Handmatig getest in de testtenant, met een tijdelijke knop op de startpagina: naam en ID verschenen en kwamen overeen met de ingelogde gebruiker. Daarna de pagina teruggezet met `git restore` |
 | De refactor verandert niets | 32 van 32, en `new SqliteConnection` en `Migrate()` staan in `tests/` alleen nog in `TestDatabase.cs` |
 | Op `main` | CI bij PR #45: `total: 32, failed: 0, succeeded: 32` |
+| Licentie herkend | `LICENSE` met 662 regels; GitHub toont de repo als AGPL-3.0 |
+| Branch protection werkt | Een lege commit direct naar `main` pushen: `GH013: Repository rule violations`, met `Changes must be made through a pull request` en `Required status check "build" is expected`. Daarna lokaal teruggezet met `git reset --hard origin/main` |
+| Rol zonder naam | `[Theory]` met `""` en `"   "`: beide eerst `but did not`, na de controle groen, 34 van 34 |
+| Rol zonder rechten | Eerst `but did not`, na de controle groen, 35 van 35. De bestaande tests met een rol bleven groen |
+| M1 op `main` | CI bij PR #47: `total: 35, failed: 0, succeeded: 35` |
 
 ## Wat niet in één keer werkte
 
@@ -222,6 +240,17 @@ als in M0. Eerst draaide de app weer op het http-profiel, daarna opende ik hem v
 `127.0.0.1` in plaats van `localhost`. Voor Entra zijn dat andere adressen dan het
 toegestane `https://localhost:7022/signin-oidc`. Dat is een beveiliging: een token wordt
 alleen teruggestuurd naar een adres dat op de lijst staat.
+
+**Een test die de verkeerde klasse testte.** Mijn eerste versie van de test voor een rol
+zonder naam maakte een `Medewerker` in plaats van een `Rol`. Die test zou meteen groen zijn
+geweest, omdat `Medewerker` een lege naam al weigert, en ik zou gedacht hebben dat `Rol`
+het goed deed. Dit is precies waarom een test eerst rood moet zijn.
+
+**Een resultaat dat niet bewaard werd.** Op een paar plekken riep ik iets aan zonder de
+uitkomst op te slaan: `new AuditRegelMaker(...)` zonder variabele, `HaalOpAsync()` zonder
+het veld te vullen, `ToHashSet()` en `Count()` zonder de uitkomst te gebruiken. De code
+compileerde, maar deed niets met het antwoord. Het patroon is steeds: bewaren, controleren,
+gebruiken.
 
 **Een typfout die de build had gevonden.** `ValueGenerateOnAdd` in plaats van
 `ValueGeneratedOnAdd`. Eerst `dotnet build`, dan pas de code doorsturen.

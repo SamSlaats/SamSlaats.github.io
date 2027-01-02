@@ -117,9 +117,10 @@ de pipeline groen is.
 Iets meer stappen per issue. Branch protection, waarmee GitHub een groene pipeline
 afdwingt, is op GitHub Free niet beschikbaar voor privérepo's. Zolang de repo privé was,
 hing het af van mijn eigen discipline. De repo is inmiddels openbaar, en dan kan het wel.
-Daarom komt er een ruleset op `main`: alleen via een pull request, en pas samenvoegen als
-de pipeline groen is
-([#39](https://github.com/SamSlaats/autorisatiematrix/issues/39)).
+Sinds januari 2027 staat er een ruleset op `main`: alleen via een pull request, pas
+samenvoegen als de pipeline groen is, en niemand op de lijst van uitzonderingen, ook ikzelf
+niet ([#39](https://github.com/SamSlaats/autorisatiematrix/issues/39)). Een directe push
+naar `main` wordt geweigerd.
 
 ## 5. De bestaande tenant van mijn Microsoft-account als testtenant
 
@@ -444,3 +445,27 @@ exemplaar heeft.
 Tests gebruiken een eigen `NepGebruiker` met vaste waarden, zonder in te loggen.
 `IngelogdeGebruiker` zelf is niet met een unittest te testen; die is handmatig getest in de
 testtenant.
+
+## 16. Een rol heeft altijd een naam en minstens één recht
+
+**Context**
+De constructor van `Rol` had geen controles, terwijl `Medewerker`, `Uitzondering` en
+`AuditRegel` lege waarden wel weigeren. Een rol zonder naam is in de matrix niet te
+herkennen. Voor een rol zonder rechten was het minder duidelijk.
+
+**Opties**
+- *Een rol zonder rechten toestaan.* Een beheerder kan dan eerst een rol aanmaken als
+  voorbereiding, en de groepen later toevoegen.
+- *Een rol moet minstens één recht hebben.*
+
+**Keuze**
+Een rol weigert een naam die leeg is of alleen spaties bevat, en een rol zonder rechten.
+Een rol zonder rechten doet niets in de matrix: hij geeft niemand toegang en vervuilt
+alleen het overzicht. Strenger beginnen is makkelijker dan later strenger worden: een regel
+versoepelen kan altijd, maar lege rollen die al zijn opgeslagen, blijven bestaan.
+
+**Gevolgen**
+Bij het aanmaken van een rol in het rollenbeheer (M3) moet er meteen minstens één groep bij.
+Als er een functie komt om een recht uit een rol te verwijderen, mag het laatste recht er
+niet uit. Dat staat als opmerking bij
+[#11](https://github.com/SamSlaats/autorisatiematrix/issues/11).
