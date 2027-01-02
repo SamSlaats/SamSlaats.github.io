@@ -414,3 +414,33 @@ Omdat alle code van mij is, kan ik later alsnog een betaalde versie of hosting a
 Dat blijft alleen zo zolang ik geen bijdragen van anderen opneem zonder afspraak vooraf:
 hun code is van hen. De pakketten die ik gebruik, moeten samengaan met AGPL. Voor MIT en
 Apache 2.0 is dat zo.
+
+## 15. De ingelogde gebruiker via een asynchrone interface in Application
+
+**Context**
+Een auditregel moet vastleggen wie de wijziging deed. Alleen het project Web weet van
+inloggen en van de claims in het token van Entra. De code die straks een auditregel maakt,
+staat in Application, en Application mag Web niet kennen (zie beslissing 2).
+
+**Opties**
+- *De gebruiker meegeven bij elke aanroep.* Elke plek die iets wijzigt, zou dan zelf de
+  naam en het ID moeten opzoeken en doorgeven. Dat is makkelijk te vergeten of verkeerd in
+  te vullen.
+- *Een interface in Application met twee eigenschappen* (`Id`, `Naam`). Eenvoudig, maar in
+  een Blazor Server-app is de ingelogde gebruiker alleen betrouwbaar op te vragen via de
+  `AuthenticationStateProvider`, en die werkt met `await`. Een eigenschap moet meteen een
+  waarde geven.
+- *Een interface in Application met één asynchrone methode.*
+
+**Keuze**
+`IHuidigeGebruiker` in Application, met `Task<Gebruiker> HaalOpAsync()`. `Gebruiker` is een
+record met `Id` en `Naam`. Web voert de interface uit met de claims van Entra;
+`AuditRegelMaker` gebruikt hem en vult het tijdstip en de gebruiker zelf in. De koppeling
+staat in `Program.cs`, met `AddScoped`, zodat elke verbonden gebruiker zijn eigen
+exemplaar heeft.
+
+**Gevolgen**
+`async` werkt door naar boven: `AuditRegelMaker.MaakAsync` en de test zijn ook asynchroon.
+Tests gebruiken een eigen `NepGebruiker` met vaste waarden, zonder in te loggen.
+`IngelogdeGebruiker` zelf is niet met een unittest te testen; die is handmatig getest in de
+testtenant.

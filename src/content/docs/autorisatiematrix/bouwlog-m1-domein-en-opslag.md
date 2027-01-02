@@ -13,9 +13,11 @@ in een database, en een auditlog waarin elke wijziging aan de matrix wordt vastg
 dat achteraf niet meer kan worden aangepast.
 
 :::note[Stand van zaken]
-M1 is nog niet af. Het model en de opslag zijn af (issue 5 en 6). Aan het auditlog
-(issue 7) wordt gewerkt. Het log is opgeslagen en onveranderlijk, met tests die dat
-aantonen. De koppeling met de ingelogde gebruiker ontbreekt nog. Tussendoor faalde de
+M1 is bijna af. Het model, de opslag en het auditlog zijn af (issue 5, 6 en 7). Open
+staan nog de licentie en branch protection
+([#39](https://github.com/SamSlaats/autorisatiematrix/issues/39)) en een rol zonder naam
+die niet wordt geweigerd
+([#43](https://github.com/SamSlaats/autorisatiematrix/issues/43)). Tussendoor faalde de
 build door een lek in een pakket; dat staat bij [storingen](/autorisatiematrix/storingen/).
 :::
 
@@ -93,9 +95,39 @@ de verkeerde constructor gebruikte (zie hieronder). Nu heeft de private construc
 parameters, en staan de verplichte teksten daarin op `null!`, omdat EF Core ze pas na het
 bouwen invult.
 
-## Bewijs
+Daarna de vraag *wie* een wijziging deed. Alleen Web weet van inloggen en claims, maar de
+code die straks een auditregel maakt, hoort in Application, en Application mag Web niet
+kennen. Daarom staat in Application de interface `IHuidigeGebruiker`: een belofte "ik kan
+je vertellen wie er is ingelogd". Web komt die belofte na. Waarom die interface
+asynchroon is, staat in [beslissing 15](/autorisatiematrix/beslissingen/).
 
-Alleen voor het deel van issue 7 dat hierboven staat.
+| Klasse | Laag | Wat het doet |
+|---|---|---|
+| `IHuidigeGebruiker` en het record `Gebruiker` | Application | De belofte: `HaalOpAsync()` geeft een `Gebruiker` met `Id` en `Naam` |
+| `AuditRegelMaker` | Application | Krijgt een `IHuidigeGebruiker` mee in zijn constructor (constructor injection). `MaakAsync` vult zelf het tijdstip (nu, in UTC) en `DoorId`/`DoorNaam` in; de aanroeper geeft de andere zeven velden mee |
+| `IngelogdeGebruiker` | Web | Haalt via de `AuthenticationStateProvider` van Blazor de ingelogde gebruiker op, en uit diens claims het object-ID en de naam. Zonder een van beide stopt hij met een duidelijke fout, in plaats van een auditregel met lege gegevens te laten maken |
+| `NepGebruiker` | Tests | Dezelfde belofte met vaste waarden, zodat de test niet hoeft in te loggen |
+
+In `Program.cs` staat de koppeling: `AddScoped<IHuidigeGebruiker, IngelogdeGebruiker>()`.
+`AddScoped` geeft elke verbonden gebruiker zijn eigen exemplaar, zodat de ene beheerder
+nooit de naam van een andere krijgt.
+
+Tot slot een refactor: de opzet van de testdatabase stond in acht integratietests.
+`TestDatabase` doet het nu op één plek, en `NieuweContext()` geeft steeds een nieuwe context
+op dezelfde database.
+
+Wat bewust nog niet kan: "elke matrixwijziging levert een auditregel op". Er is nog geen
+plek waar de matrix gewijzigd wordt; dat komt in M3. De issues daarvoor
+([#11](https://github.com/SamSlaats/autorisatiematrix/issues/11),
+[#12](https://github.com/SamSlaats/autorisatiematrix/issues/12)) eisen dat elke wijziging
+via `AuditRegelMaker` gaat.
+
+Bij het teruglezen bleek ook dat `Medewerker` hetzelfde constructorprobleem had als
+`AuditRegel`. Dat is in een eigen issue opgelost
+([#42](https://github.com/SamSlaats/autorisatiematrix/issues/42)), met dezelfde soort test;
+bij `Uitzondering` toonde die test aan dat EF Core al de goede constructor gebruikte.
+
+## Bewijs
 
 | Wat | Hoe aangetoond |
 |---|---|
@@ -111,6 +143,11 @@ Alleen voor het deel van issue 7 dat hierboven staat.
 | Bijwerken wordt geweigerd | Zonder trigger: `should throw SqliteException but did not` op regel 77. Na de tweede trigger: 27 van 27 |
 | Ook `ExecuteDelete` wordt geweigerd | Meteen groen, 28 van 28. Daarom de verwijdertrigger tijdelijk uitgezet: precies de twee verwijdertests rood, de bijwerktest groen. Trigger teruggezet: 28 van 28 |
 | Teruglezen zonder controles | Met de oude private constructor: `ArgumentException: Een auditregel moet een reden hebben`, uit de publieke constructor, bij het teruglezen. Na de constructor zonder parameters: 29 van 29 |
+| `AuditRegelMaker` vult de gebruiker in | Eerst rood: `CS0246` (de klasse bestond niet), daarna `CS1061` (`Maak` bestond niet). Groen: 32 van 32. Elke controle gesloopt: een willekeurig ID maakt `DoorId` rood, een andere naam `DoorNaam`, en `DateTime.Now` geeft de `ArgumentException` uit de constructor van `AuditRegel` |
+| Na de overstap naar async | Via `CS1061` en `CS0535` terug naar groen, 32 van 32. Een andere naam in `MaakAsync` maakt `DoorNaam` weer rood |
+| De echte gebruiker uit Entra | Handmatig getest in de testtenant, met een tijdelijke knop op de startpagina: naam en ID verschenen en kwamen overeen met de ingelogde gebruiker. Daarna de pagina teruggezet met `git restore` |
+| De refactor verandert niets | 32 van 32, en `new SqliteConnection` en `Migrate()` staan in `tests/` alleen nog in `TestDatabase.cs` |
+| Op `main` | CI bij PR #45: `total: 32, failed: 0, succeeded: 32` |
 
 ## Wat niet in één keer werkte
 
@@ -172,6 +209,19 @@ falen, zette ik de verwijdertrigger tijdelijk in commentaar. Er werden drie test
 plaats van twee: ook de bijwerktest. Het commentaar (`/* ... */`) liep door tot na de
 tweede trigger. Pas toen precies de twee verwijdertests rood werden, was de controle
 geldig.
+
+**`null!` waar het niet past.** Bij het ophalen van de gebruiker dacht ik eerst aan `null!`,
+zoals bij de constructors voor EF Core. Maar `null!` stelt alleen de compiler gerust; het
+verandert niets aan wat er tijdens het draaien gebeurt. Bij EF Core is dat goed, omdat EF
+Core de waarde direct daarna invult. Bij de gebruiker is de waarde er echt niet op het
+moment dat je hem leest. De oplossing was een andere vorm van de interface, een methode
+met `await`, en in Web `?? throw` om hard te stoppen als het token geen ID of naam heeft.
+
+**Dezelfde foutmelding als in M0.** Bij het handmatig testen gaf Entra `AADSTS50011`, net
+als in M0. Eerst draaide de app weer op het http-profiel, daarna opende ik hem via
+`127.0.0.1` in plaats van `localhost`. Voor Entra zijn dat andere adressen dan het
+toegestane `https://localhost:7022/signin-oidc`. Dat is een beveiliging: een token wordt
+alleen teruggestuurd naar een adres dat op de lijst staat.
 
 **Een typfout die de build had gevonden.** `ValueGenerateOnAdd` in plaats van
 `ValueGeneratedOnAdd`. Eerst `dotnet build`, dan pas de code doorsturen.
